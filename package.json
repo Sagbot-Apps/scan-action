@@ -1,1 +1,35 @@
-{ "type": "module" }
+{
+  "name": "@sagbot_apps/scan",
+  "version": "1.1.0",
+  "description": "Fail CI when a deployed site gets worse for AI agents and answer engines: SagBot AI-readiness scan for any CI",
+  "license": "MIT",
+  "homepage": "https://sagbot.app/ci",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sagbot-Apps/scan-action.git"
+  },
+  "keywords": [
+    "ai-readiness",
+    "aeo",
+    "geo",
+    "seo",
+    "llms-txt",
+    "ci",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "sagbot-scan": "bin.js"
+  },
+  "files": [
+    "bin.js",
+    "cli.js",
+    "lib.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

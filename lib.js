@@ -402,7 +402,7 @@ async function upsertComment(deps, env, token, mark, body) {
 }
 
 /** @type {Deps} */
-const runtime = {
+export const runtime = {
   fetch: (...a) => globalThis.fetch(...a),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: Date.now,
@@ -411,8 +411,11 @@ const runtime = {
 
 /** Runs the action; resolves to the exit code. @param {Env} env @param {Deps} [deps] */
 export async function run(env, deps = runtime) {
-  // Before reading the other inputs: on a fork PR the deploy step that sets `url` is skipped too.
+  // Before reading the other inputs: on a fork PR the deploy step that sets `url` is skipped too. Anywhere else a
+  // missing secret would leave a gate that never runs and stays green, and a Vercel release check that always passes.
   if (!input(env, 'token')) {
+    if (env.GITHUB_EVENT_NAME !== 'pull_request')
+      throw new Error('No SagBot token: save one as the repository secret SAGBOT_TOKEN (https://sagbot.app/docs#token)')
     deps.out(cmd('warning', 'No SagBot token, scan skipped. Pull requests from forks get no secrets.'))
     return 0
   }
@@ -470,6 +473,10 @@ export async function run(env, deps = runtime) {
   deps.out(
     `SagBot ${scan.host}: Agent-ready ${s.agent_ready ?? '–'}, Answer-ready ${s.answer_ready ?? '–'} ${reportUrl}`,
   )
+  // The command line has no job summary: say in the log when nothing was compared, and what changed without gating
+  if (note) deps.out(note)
+  if (d?.unsure.length) deps.out(`New or newly failing, not gated: ${d.unsure.map((f) => f.id).join(', ')}`)
+  if (d?.fixed.length) deps.out(`Fixed: ${d.fixed.map((f) => f.id).join(', ')}`)
   for (const w of warnings) deps.out(cmd('warning', w))
   for (const f of failures) deps.out(cmd('error', f))
   return failures.length ? 1 : 0

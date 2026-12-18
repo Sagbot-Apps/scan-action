@@ -46,6 +46,26 @@ jobs:
           require: agent-robots, seo-indexability
 ```
 
+### GitLab, CircleCI, Buildkite or any other CI
+
+The same scan and the same gates run from the command line on Node 22 or newer. Put the token in the environment
+variable `SAGBOT_TOKEN` (masked); there is no flag for it.
+
+```yaml
+# .gitlab-ci.yml
+sagbot:
+  stage: .post # after the deploy job
+  image: node:24
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - npx --yes @sagbot_apps/scan@1.1.0 example.com --min-agent-ready 60
+```
+
+The options are the inputs below with `--` in front, except `token`, `comment` and `github-token`. The result goes to the
+job log. Exit codes: 0 passed, 1 a gate failed, 2 the scan couldn't run. Unlike the action on a pull request, a missing token is an error,
+not a skip. `npx @sagbot_apps/scan@1.1.0 --help` lists everything. Pin the exact version: the command runs with your token.
+
 ## Inputs
 
 | Input | Default | |
@@ -74,7 +94,8 @@ ids), `passed`.
   balance. Reading the baseline is free.
 - **Previews behind a login** (Vercel Deployment Protection is on by default) can't be scanned: the scan ends
   incomplete. Scan a public preview, or production after the deploy.
-- **Forks.** Pull requests from forks get no secrets: the action skips with a warning.
+- **Forks.** Pull requests from forks get no secrets: on `pull_request` the action skips with a warning. On any other
+  event a missing token fails the job, so a gate can't pass without scanning.
 - **One scan per site every 2 minutes.** Right after another scan the action waits for a fresh one once.
 - **Previews vs production.** Preview hosts send `X-Robots-Tag: noindex` and point canonical, hreflang and absolute
   links at production. When the scanned host differs from the baseline's, `seo-indexability`, `seo-canonical`,
