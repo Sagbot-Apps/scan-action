@@ -22,7 +22,7 @@ export const HOST_BOUND = ['seo-indexability', 'seo-canonical', 'seo-crawlable-l
  *   host: string, site_type: string, scanned_at: string, cached: boolean, rescan_in_seconds?: number,
  *   complete: boolean, fail_reason?: string, scores: { agent_ready: number | null, answer_ready: number | null },
  *   fixes: Fix[], could_not_verify: Unknown[], counts: { pass: number, info: number, na: number },
- *   report: string, cost_usd?: number
+ *   report?: string, private?: true, cost_usd?: number
  * }} Scan
  * @typedef {{ regressions: Fix[], unsure: Fix[], fixed: Fix[] }} Delta
  * @typedef {ReturnType<typeof config>} Config
@@ -70,12 +70,18 @@ export function config(env) {
   if (!url) throw new Error('url: required (the domain or URL of the deployed site)')
   const siteType = input(env, 'site-type') || 'content'
   if (!SITE_TYPES.includes(siteType)) throw new Error('site-type: content, app or shop')
+  // Set but empty (`private: ${{ vars.UNSET }}`): the runner doesn't fall back to the default, and the scan would be public
+  if (env.INPUT_PRIVATE?.trim() === '') throw new Error('private: true or false, not empty')
+  const priv = bool(env, 'private', false)
+  const rescan = bool(env, 'rescan', true)
+  if (priv && !rescan) throw new Error('rescan: a private scan is always fresh, remove rescan: false')
   return {
     token: input(env, 'token'),
     url,
     baseline: input(env, 'baseline') || url,
     siteType,
-    rescan: bool(env, 'rescan', true),
+    private: priv,
+    rescan,
     minAgent: floor(env, 'min-agent-ready'),
     minAnswer: floor(env, 'min-answer-ready'),
     required: ids(env, 'require'),
@@ -121,19 +127,31 @@ async function api(deps, token, method, path, body, timeoutMs) {
   return json
 }
 
-/** @param {Config} cfg @param {string} domain */
-const latestPath = (cfg, domain) => `/v1/scans/latest?domain=${encodeURIComponent(domain)}&site_type=${cfg.siteType}`
+/** @param {Config} cfg @param {string} domain @param {boolean} priv the account's own private scans, never the public ones */
+const latestPath = (cfg, domain, priv) =>
+  `/v1/scans/latest?domain=${encodeURIComponent(domain)}&site_type=${cfg.siteType}${priv ? '&private=true' : ''}`
 
 /**
- * Newest stored scan of the baseline, read before scanning so it is the "before". Free. A read that fails for a
- * passing reason (5xx, 429, timeout) is retried once; after that it fails the run when regressions are gated, so the
- * gate never turns itself off silently.
+ * The "before", read before scanning. For a private scan (B-387) the newer of the account's own private scan and the
+ * public one, so the first private preview already has production to compare with. Reading publishes nothing.
  * @param {Deps} deps @param {Config} cfg @returns {Promise<Scan | null>}
  */
 async function baselineScan(deps, cfg) {
+  const own = cfg.private ? await latestScan(deps, cfg, true) : null
+  const open = await latestScan(deps, cfg, false)
+  if (!own || !open) return own ?? open
+  return Date.parse(own.scanned_at) > Date.parse(open.scanned_at) ? own : open
+}
+
+/**
+ * Newest stored scan of the baseline. Free. A read that fails for a passing reason (5xx, 429, timeout) is retried
+ * once; after that it fails the run when regressions are gated, so the gate never turns itself off silently.
+ * @param {Deps} deps @param {Config} cfg @param {boolean} priv @returns {Promise<Scan | null>}
+ */
+async function latestScan(deps, cfg, priv) {
   for (let i = 0; ; i++) {
     try {
-      return await api(deps, cfg.token, 'GET', latestPath(cfg, cfg.baseline), undefined, 30_000)
+      return await api(deps, cfg.token, 'GET', latestPath(cfg, cfg.baseline, priv), undefined, 30_000)
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) return null
       if (e instanceof ApiError && e.status === 403) {
@@ -155,7 +173,11 @@ async function baselineScan(deps, cfg) {
 
 /** At most 3 POSTs: one retry after a 429, one after the 2-minute rescan window. @param {Deps} deps @param {Config} cfg */
 async function scanSite(deps, cfg) {
-  const body = { domain: cfg.url, site_type: cfg.siteType, rescan: cfg.rescan }
+  const body = {
+    domain: cfg.url,
+    site_type: cfg.siteType,
+    ...(cfg.private ? { private: true } : { rescan: cfg.rescan }),
+  }
   let rateLimited = false
   let waited = false
   for (;;) {
@@ -177,7 +199,8 @@ async function scanSite(deps, cfg) {
       return readBack(deps, cfg, started, `The scan call failed (${why(e)})`)
     }
     const wait = scan.rescan_in_seconds
-    if (wait === undefined || wait > 130 || waited) return scan
+    // A private scan is always fresh (and paid): never a second one
+    if (cfg.private || wait === undefined || wait > 130 || waited) return scan
     // Scanned under 2 minutes ago (often a redeploy right after another): wait for a fresh scan once.
     waited = true
     deps.out(`SagBot: ${scan.host} was scanned under 2 minutes ago, waiting ${wait} s for a fresh scan`)
@@ -191,7 +214,7 @@ async function readBack(deps, cfg, started, reason) {
     deps.out(`SagBot: ${reason}; reading the stored result in 30 s`)
     await deps.sleep(30_000)
     try {
-      const s = await api(deps, cfg.token, 'GET', latestPath(cfg, cfg.url), undefined, 30_000)
+      const s = await api(deps, cfg.token, 'GET', latestPath(cfg, cfg.url, cfg.private), undefined, 30_000)
       if (Date.parse(s.scanned_at) >= started - 5_000) return { ...s, cached: false }
     } catch (e) {
       if (final(e) && !(e instanceof ApiError && e.status === 404)) throw e
@@ -325,6 +348,7 @@ export function render(v, full) {
     `${code(scan.host)} · ${md(scan.site_type)} · scanned ${when}${scan.cached ? ' (stored result)' : ''}`,
     '',
   ]
+  if (scan.private) lines.push('Private scan: no public report page', '')
   if (scan.complete) {
     const withBase = d !== null && base !== null
     lines.push(
@@ -365,7 +389,7 @@ export function render(v, full) {
       )
     lines.push('</details>', '')
   }
-  if (full && scan.cost_usd) lines.push(`Cost: $${scan.cost_usd.toFixed(2)}`, '')
+  if (full && scan.cost_usd) lines.push(`Cost: $${scan.cost_usd.toFixed(3).replace(/0$/, '')}`, '')
   return lines.join('\n')
 }
 
@@ -422,6 +446,8 @@ export async function run(env, deps = runtime) {
   const cfg = config(env)
   const base = await baselineScan(deps, cfg)
   const scan = await scanSite(deps, cfg)
+  if (cfg.private && scan.private !== true)
+    throw new Error("Asked for a private scan, but the answer is not marked private, so it isn't shown")
 
   const same = base !== null && base.host === scan.host && base.scanned_at === scan.scanned_at
   const otherType = scan.site_type !== cfg.siteType
@@ -439,7 +465,7 @@ export async function run(env, deps = runtime) {
       : !base.complete
         ? 'The baseline scan was incomplete, so there is nothing to compare with.'
         : null
-  const reportUrl = REPORT_URL.test(scan.report) ? scan.report : ''
+  const reportUrl = !scan.private && scan.report && REPORT_URL.test(scan.report) ? scan.report : ''
   const skipped = scan.fixes.filter((f) => skip.has(f.id))
   /** @type {View} */
   const view = { cfg, scan, base: same ? null : base, d, note, skipped, failures, warnings, reportUrl }
@@ -471,7 +497,7 @@ export async function run(env, deps = runtime) {
   }
   const s = scan.scores
   deps.out(
-    `SagBot ${scan.host}: Agent-ready ${s.agent_ready ?? '–'}, Answer-ready ${s.answer_ready ?? '–'} ${reportUrl}`,
+    `SagBot ${scan.host}: Agent-ready ${s.agent_ready ?? '–'}, Answer-ready ${s.answer_ready ?? '–'} ${scan.private ? '(private scan)' : reportUrl}`,
   )
   // The command line has no job summary: say in the log when nothing was compared, and what changed without gating
   if (note) deps.out(note)

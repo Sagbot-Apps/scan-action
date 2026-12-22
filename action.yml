@@ -20,6 +20,10 @@ inputs:
     description: content (blog, docs, marketing), app (SaaS, web app) or shop
     required: false
     default: content
+  private:
+    description: "true runs a private scan ($0.085, always fresh): no public report page, seen on SagBot only by your account and SagBot admins. The PR comment, job summary and log stay as visible as your repository"
+    required: false
+    default: "false"
   rescan:
     description: true runs a fresh scan; false may reuse a scan from the last 60 minutes
     required: false
@@ -63,7 +67,7 @@ outputs:
   answer-ready:
     description: Answer-ready score, 0-100, empty when not scored
   report-url:
-    description: Public report page on sagbot.app
+    description: Public report page on sagbot.app, empty for a private scan
   scanned-at:
     description: When the scan ran, ISO 8601 UTC
   regressions:

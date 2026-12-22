@@ -1,6 +1,6 @@
 {
   "name": "@sagbot_apps/scan",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Fail CI when a deployed site gets worse for AI agents and answer engines: SagBot AI-readiness scan for any CI",
   "license": "MIT",
   "homepage": "https://sagbot.app/ci",

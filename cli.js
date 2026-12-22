@@ -8,6 +8,7 @@ export const FLAGS = [
   'url',
   'baseline',
   'site-type',
+  'private',
   'rescan',
   'min-agent-ready',
   'min-answer-ready',
@@ -19,7 +20,7 @@ export const FLAGS = [
 
 export const HELP = `Scan a deployed site with SagBot and fail when it gets worse for AI agents and answer engines.
 
-Usage: SAGBOT_TOKEN=... npx @sagbot_apps/scan@1.1.0 <domain or URL> [options]
+Usage: SAGBOT_TOKEN=... npx @sagbot_apps/scan@1.2.0 <domain or URL> [options]
 
   --baseline <domain>         the "before", usually production (default: the scanned site)
   --site-type <type>          content, app or shop (default: content)
@@ -29,6 +30,7 @@ Usage: SAGBOT_TOKEN=... npx @sagbot_apps/scan@1.1.0 <domain or URL> [options]
   --ignore <ids>              check ids never compared with the baseline
   --fail-on-regression <bool> fail when a check got worse (default: true)
   --fail-on-incomplete <bool> fail when the site couldn't be fully scanned (default: true)
+  --private <bool>            true runs a private scan: $0.085, no public report page (default: false)
   --rescan <bool>             false may reuse a scan from the last 60 minutes (default: true)
 
 <bool> is true or false, written after the option: --rescan false

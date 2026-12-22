@@ -59,12 +59,12 @@ sagbot:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - npx --yes @sagbot_apps/scan@1.1.0 example.com --min-agent-ready 60
+    - npx --yes @sagbot_apps/scan@1.2.0 example.com --min-agent-ready 60
 ```
 
 The options are the inputs below with `--` in front, except `token`, `comment` and `github-token`. The result goes to the
 job log. Exit codes: 0 passed, 1 a gate failed, 2 the scan couldn't run. Unlike the action on a pull request, a missing token is an error,
-not a skip. `npx @sagbot_apps/scan@1.1.0 --help` lists everything. Pin the exact version: the command runs with your token.
+not a skip. `npx @sagbot_apps/scan@1.2.0 --help` lists everything. Pin the exact version: the command runs with your token.
 
 ## Inputs
 
@@ -74,6 +74,7 @@ not a skip. `npx @sagbot_apps/scan@1.1.0 --help` lists everything. Pin the exact
 | `url` | required | Domain or URL of the deployed site |
 | `baseline` | `url` | Domain whose newest stored scan is the "before", usually production |
 | `site-type` | `content` | `content` (blog, docs, marketing), `app` (SaaS, web app) or `shop` |
+| `private` | `false` | `true` runs a [private scan](#good-to-know): $0.085, no public report page |
 | `rescan` | `true` | Fresh scan; `false` may reuse a scan from the last 60 minutes |
 | `min-agent-ready` | off | Fail under this Agent-ready score (0–100) |
 | `min-answer-ready` | off | Fail under this Answer-ready score (0–100) |
@@ -84,14 +85,21 @@ not a skip. `npx @sagbot_apps/scan@1.1.0 --help` lists everything. Pin the exact
 | `comment` | `true` | One PR comment, updated on every run (`pull_request` events) |
 | `github-token` | `github.token` | Token for the comment; needs `pull-requests: write`. Only a bot's comment is updated: with a personal token the action posts a new comment each run |
 
-Outputs: `agent-ready`, `answer-ready`, `report-url`, `scanned-at`, `regressions` and `fixed` (comma-separated check
-ids), `passed`.
+Outputs: `agent-ready`, `answer-ready`, `report-url` (empty for a private scan), `scanned-at`, `regressions` and `fixed`
+(comma-separated check ids), `passed`.
 
 ## Good to know
 
 - **Cost.** Scans of your [verified domains](https://sagbot.app/dashboard) and their subdomains are free. Other sites,
   preview hosts like `*.pages.dev` or `*.vercel.app` included, get 3 free scans a day, then $0.06 each from your
   balance. Reading the baseline is free.
+- **Private scans** (1.2.0 or newer). A normal scan gets a public report page on sagbot.app. `private: true` (`--private true`
+  on the command line) keeps it off: on SagBot only your account and SagBot admins see it. $0.085 each, your own domains
+  included, always fresh. It is compared with the newest scan of the baseline, your own private one or a public one.
+  The pull request comment, the job summary and the log are as visible as your repository: in a public one, anyone can read
+  them. Versions of the action before 1.2.0 ignore `private` and scan publicly: check the commit if you pin one.
+- **Many scans at once.** The API takes 3 scan requests a minute per account. The High tier, switched on in
+  [My credentials](https://sagbot.app/account/credentials), makes it 30 for $0.035 more per new scan, private ones too.
 - **Previews behind a login** (Vercel Deployment Protection is on by default) can't be scanned: the scan ends
   incomplete. Scan a public preview, or production after the deploy.
 - **Forks.** Pull requests from forks get no secrets: on `pull_request` the action skips with a warning. On any other
